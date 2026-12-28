@@ -51,6 +51,21 @@ class WebexMessaging:
         finally:
             self.policy.release()
 
+    def get_attachment_action(self, action_id: str) -> dict[str, Any]:
+        """Fetch a submitted Adaptive Card action (the Approve/Reject button click).
+
+        Webex's ``attachmentActions:created`` webhook carries only the action id; the
+        button's ``inputs`` (our ``taskId`` / ``sluiceAction``) live on the action
+        resource, so we read it back with the bot token.
+        """
+        r = httpx.get(
+            f"{self.cfg.webex_api_base}/attachment/actions/{action_id}",
+            headers={"Authorization": f"Bearer {self.cfg.webex_bot_token}"},
+            timeout=15.0,
+        )
+        r.raise_for_status()
+        return r.json()
+
     def _post_via_rest(self, card: dict[str, Any], markdown: str) -> str:
         r = httpx.post(
             f"{self.cfg.webex_api_base}/messages",

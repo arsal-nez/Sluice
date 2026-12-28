@@ -11,6 +11,7 @@ decision (delivered by the Approve/Reject button webhook in production).
 """
 from __future__ import annotations
 
+import os
 from typing import Any, TypedDict
 
 from langgraph.checkpoint.memory import MemorySaver
@@ -24,6 +25,29 @@ from .diagnose import diagnose
 from .policy import PolicyEngine
 from .tools import local_tools
 from .tools.webex import WebexMessaging
+
+# Kept alive for the process lifetime so the PostgresSaver's connection stays open.
+_CHECKPOINT_CONN = None
+
+
+def _make_checkpointer():
+    """A durable Postgres checkpointer when AGENT_CHECKPOINT_DSN is set, else in-memory.
+
+    The durable saver is what lets a *different* process (the approval consumer in
+    ``serve`` mode, or the ``--resume`` CLI) resume a graph that was interrupted at
+    the approval gate by an earlier run — closing the loop across restarts.
+    """
+    global _CHECKPOINT_CONN
+    dsn = os.environ.get("AGENT_CHECKPOINT_DSN", "").strip()
+    if not dsn:
+        return MemorySaver()
+    import psycopg
+    from langgraph.checkpoint.postgres import PostgresSaver
+
+    _CHECKPOINT_CONN = psycopg.connect(dsn, autocommit=True)
+    saver = PostgresSaver(_CHECKPOINT_CONN)
+    saver.setup()  # idempotent: creates the checkpoint tables if absent
+    return saver
 
 
 class TriageState(TypedDict, total=False):
@@ -123,4 +147,4 @@ def build_graph(cfg: AgentConfig, policy: PolicyEngine, audit: AuditLog, webex: 
     g.add_edge("guarded_write", END)
     g.add_edge("close", END)
 
-    return g.compile(checkpointer=MemorySaver())
+    return g.compile(checkpointer=_make_checkpointer())

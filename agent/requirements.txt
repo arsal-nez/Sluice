@@ -8,6 +8,10 @@ langgraph>=0.2.60
 langchain-core>=0.3.20
 openai>=1.54
 
+# Durable checkpointer — closes the approval loop across processes/restarts
+langgraph-checkpoint-postgres>=2.0.0
+psycopg[binary]>=3.1
+
 # Reading the gateway's stores
 confluent-kafka>=2.6.1
 

@@ -1,0 +1,162 @@
+# Closing the loop & the optional integrations
+
+This document explains how the two demo caveats were removed and how to finish wiring
+the three optional integrations (Webex OAuth refresh, Webex Messaging MCP, Meraki).
+
+---
+
+## Caveat 1 — the Approve/Reject buttons now trigger the replay
+
+**Before:** the agent ran as a one-shot CLI with an in-process (`MemorySaver`)
+checkpointer. It posted the RCA card and exited, so a button click had nothing to
+resume. The approve→replay path could only be shown with `--decision`.
+
+**Now:** a durable, event-driven closed loop.
+
+```
+Webex card click (Action.Submit)
+      │  attachmentActions:created webhook
+      ▼
+gateway  /ingest/webex/{tenant}      (HMAC-verified, generic ingest path)
+      │  ledger + transactional outbox
+      ▼
+Kafka   webex.attachmentactions
+      │
+      ▼
+agent (serve)  ── fetch GET /attachment/actions/{id} → inputs{taskId, sluiceAction}
+      │  Command(resume=decision) on thread_id=taskId
+      ▼
+LangGraph (PostgresSaver)  → approve → policy-governed replay   | reject → close
+```
+
+Key pieces:
+
+- **Durable checkpointer.** `graph.py` uses `PostgresSaver` when `AGENT_CHECKPOINT_DSN`
+  is set (falls back to `MemorySaver` otherwise, so evals/CLI still run). Graph state is
+  persisted in Postgres under `thread_id = task_id`, so a graph interrupted in one
+  process can be resumed by **another process or after a restart**.
+- **No gateway code change.** `attachmentActions` events carry all the required envelope
+  fields, so they ride the existing ingest → ledger → outbox → Kafka pipeline and land on
+  `webex.attachmentactions`. Only a webhook registration is needed (below).
+- **`serve` mode** (`python -m sluice_agent.main --serve`, the default command of the
+  `agent` compose service) runs two consumers over one durable graph:
+  1. *triage* — reads new `*.DLQ` records, diagnoses, posts one card, interrupts;
+  2. *approvals* — reads `webex.attachmentactions`, fetches the click inputs, resumes.
+- **Triage dedupe.** One open approval per failing resource `(origTopic, key)`: repeated
+  dead-letters of the same resource (or an approved replay that fails again) do not spawn
+  a new card until the open one is resolved.
+
+### Run it
+
+```bash
+docker compose up -d agent          # starts the serve loop (durable, restart-safe)
+
+# one-time: register the button-click webhook for the tenant
+curl -X POST http://localhost:8080/api/tenants/dev/subscriptions \
+  -H 'content-type: application/json' \
+  -d '{"resource":"attachmentActions","event":"created"}'
+```
+
+Now click **Approve** on an RCA card in Webex → the agent resumes that task and runs the
+replay. Reject → the task closes. Both are written to the audit log.
+
+### Operator / recovery CLI
+
+Resume a specific interrupted task out-of-band (same durable checkpointer):
+
+```bash
+docker run --rm --network sluice_default --env-file .env \
+  -e AGENT_CHECKPOINT_DSN=postgresql://gateway:gateway@postgres:5432/gateway \
+  sluice-agent --resume <taskId> --decision approve
+```
+
+---
+
+## Caveat 2 — the deployment is ephemeral
+
+Two separate concerns:
+
+1. **The public URL.** `atop-reverence-upheaval.ngrok-free.dev` is your ngrok account's
+   **reserved free static (dev) domain** — it does *not* change when ngrok restarts.
+   Always start the tunnel bound to it so it is reused:
+
+   ```bash
+   ngrok http 8080 --url=atop-reverence-upheaval.ngrok-free.dev
+   ```
+
+2. **The stack only runs while this machine/Docker/ngrok are up, and the keys were shared
+   in chat.** This is inherent to a laptop demo. To remove it fully:
+   - **Deploy** to a real environment — a Helm/kind chart is in [`deploy/`](../deploy).
+     There the gateway gets a stable ingress hostname (no tunnel) and runs 24/7.
+   - **Rotate** the OpenAI key and the Webex bot token (they were pasted in chat), then
+     store secrets in your platform's secret manager, not `.env`.
+
+---
+
+## Optional integration 1 — Webex OAuth refresh (long-lived auth)
+
+The gateway already supports it (`TokenProvider.refresh()`): on a `401` from Webex it
+exchanges a refresh token for a fresh access token. It just needs credentials.
+
+1. developer.webex.com → **My Webex Apps** → **Create an Integration**.
+2. Redirect URI: any URL you control (e.g. `http://localhost:8080/oauth`). Scopes:
+   `spark:messages_read spark:messages_write spark:rooms_read spark:memberships_read`.
+3. Complete the OAuth authorization-code flow once to obtain a **refresh token**
+   (authorize in the browser, exchange the `code` at `POST /v1/access_token`).
+4. Put the three values in `.env` (already wired into `docker-compose.yml`):
+
+   ```
+   WEBEX_OAUTH_CLIENT_ID=...
+   WEBEX_OAUTH_CLIENT_SECRET=...
+   WEBEX_OAUTH_REFRESH_TOKEN=...
+   ```
+
+5. `docker compose up -d --force-recreate gateway-core`. The static bot token remains the
+   default; the OAuth path kicks in automatically on a `401`.
+
+---
+
+## Optional integration 2 — Webex Messaging MCP (governed posting path)
+
+The agent prefers the official Webex Messaging MCP server over raw REST when a token is
+present (`tools/webex.py::_post_via_mcp`, falls back to REST on any mismatch).
+
+1. Enable the Messaging MCP server for your org (Control Hub admin) — see
+   developer.webex.com/mcp/docs/messaging-mcp-server.
+2. Obtain a bearer token with the **`spark:mcp`** scope.
+3. Set in `.env`:
+
+   ```
+   WEBEX_MCP_TOKEN=...
+   WEBEX_MCP_URL=https://mcp.webexapis.com/mcp/webex-messaging   # default
+   ```
+
+4. `docker compose up -d --force-recreate agent`. Card posts now go through the governed
+   MCP path; the audit log records `post_message` either way.
+
+---
+
+## Optional integration 3 — Meraki (second event source)
+
+Verified locally end-to-end: a signed alert is accepted (`202`), deduped on `alertId`,
+the `sharedSecret` is redacted before storage/publish, and it lands on `meraki.alerts`.
+
+1. Set a shared secret in `.env` (already wired, seeded per tenant at startup):
+
+   ```
+   MERAKI_WEBHOOK_SECRET=<your-secret>
+   ```
+
+2. In the Meraki dashboard, add a webhook receiver pointing at
+   `https://<public-url>/ingest/meraki/<tenant>` and set its shared secret to the same
+   value.
+3. `docker compose up -d --force-recreate gateway-core`.
+
+Local smoke test:
+
+```bash
+curl -X POST http://localhost:8080/ingest/meraki/dev -H 'content-type: application/json' \
+  -d '{"sharedSecret":"<your-secret>","alertId":"a1","alertType":"Motion detected",
+       "occurredAt":"2026-12-28T13:44:00.000Z","deviceName":"front-door-cam"}'
+# → 202; a second identical POST is deduped on alertId.
+```

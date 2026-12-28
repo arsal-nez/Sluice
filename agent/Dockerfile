@@ -10,8 +10,10 @@ COPY policy.yaml .
 COPY sluice_agent ./sluice_agent
 COPY evals ./evals
 
-# Non-root
-RUN useradd -u 10001 -r -s /usr/sbin/nologin agent && chown -R agent /app
+# Non-root. /data holds the append-only audit log (a named volume inherits this
+# ownership on first mount, so the non-root user can write it).
+RUN useradd -u 10001 -r -s /usr/sbin/nologin agent \
+    && mkdir -p /data && chown -R agent /app /data
 USER agent
 
 ENTRYPOINT ["python", "-m", "sluice_agent.main"]

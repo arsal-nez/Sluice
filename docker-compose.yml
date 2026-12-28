@@ -120,7 +120,43 @@ services:
       retries: 10
       start_period: 40s
 
+  # --------------------------------------------------------------------------
+  # DLQ triage agent in persistent "serve" mode. Closes the human-in-the-loop:
+  # posts an RCA card for each DLQ event and resumes the graph when the
+  # Approve/Reject button click arrives on the webex.attachmentactions topic.
+  # State is checkpointed in Postgres so a resume survives an agent restart.
+  # --------------------------------------------------------------------------
+  agent:
+    build:
+      context: ./agent
+    container_name: sluice-agent
+    command: ["--serve"]
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      GATEWAY_BASE: http://gateway-core:8080
+      AGENT_CHECKPOINT_DSN: postgresql://${POSTGRES_USER:-gateway}:${POSTGRES_PASSWORD:-gateway}@postgres:5432/gateway
+      AGENT_AUDIT_LOG: /data/audit.jsonl
+      AGENT_WEBEX_ROOM_ID: ${AGENT_WEBEX_ROOM_ID:-}
+      AGENT_REPLAY_TENANT: ${BOOTSTRAP_TENANT:-dev}
+      WEBEX_BOT_TOKEN: ${WEBEX_BOT_TOKEN:-}
+      WEBEX_API_BASE: ${WEBEX_API_BASE:-https://webexapis.com/v1}
+      WEBEX_MCP_URL: ${WEBEX_MCP_URL:-https://mcp.webexapis.com/mcp/webex-messaging}
+      WEBEX_MCP_TOKEN: ${WEBEX_MCP_TOKEN:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+    volumes:
+      - agent-data:/data
+    depends_on:
+      kafka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      gateway-core:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   kafka-data:
   pgdata:
   redis-data:
+  agent-data:

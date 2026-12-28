@@ -20,6 +20,10 @@ class AgentConfig:
     loki_base: str = os.environ.get("LOKI_BASE", "http://localhost:3100")
     gateway_base: str = os.environ.get("GATEWAY_BASE", "http://localhost:8080")
     max_tokens: int = int(os.environ.get("AGENT_MAX_TOKENS", "600"))
+    # Durable LangGraph checkpointer (closes the approval loop across processes).
+    checkpoint_dsn: str = os.environ.get("AGENT_CHECKPOINT_DSN", "")
+    # Topic the gateway publishes Webex Adaptive-Card button clicks to.
+    actions_topic: str = os.environ.get("AGENT_ACTIONS_TOPIC", "webex.attachmentactions")
 
     def resolved_backend(self) -> str:
         if self.diagnose_backend:

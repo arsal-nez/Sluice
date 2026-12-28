@@ -5,6 +5,8 @@ for a local demo you can simulate the decision with --decision.
 
   python -m sluice_agent.main --limit 5
   python -m sluice_agent.main --decision approve      # demo: auto-resume same process
+  python -m sluice_agent.main --serve                 # persistent closed loop (prod)
+  python -m sluice_agent.main --resume 56d52d76 --decision approve   # resume one task
 """
 from __future__ import annotations
 
@@ -28,7 +30,11 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Sluice DLQ triage agent")
     ap.add_argument("--limit", type=int, default=5, help="max DLQ events to triage")
     ap.add_argument("--decision", choices=["approve", "reject"],
-                    help="DEMO ONLY: simulate the human decision and resume in-process")
+                    help="simulate/apply the human decision (with --resume, or demo auto-resume)")
+    ap.add_argument("--serve", action="store_true",
+                    help="run the persistent closed loop (triage + button-click resume)")
+    ap.add_argument("--resume", metavar="TASK_ID",
+                    help="resume one interrupted task by id (needs --decision; durable checkpointer)")
     ap.add_argument("--policy", default=str(POLICY_PATH))
     args = ap.parse_args()
 
@@ -37,6 +43,20 @@ def main() -> None:
     audit = AuditLog()
     webex = WebexMessaging(cfg, policy, audit)
     graph = build_graph(cfg, policy, audit, webex)
+
+    if args.serve:
+        from . import serve
+        serve.run(cfg, policy, audit, webex, graph)
+        return
+
+    if args.resume:
+        if not args.decision:
+            ap.error("--resume requires --decision approve|reject")
+        from .serve import resume_decision
+        print(f"resuming task {args.resume} with decision={args.decision}")
+        result = resume_decision(graph, audit, args.resume, args.decision)
+        print(f"result={result}")
+        return
 
     events = local_tools.get_dlq_events(cfg, max_events=args.limit)
     if not events:
