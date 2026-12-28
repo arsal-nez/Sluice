@@ -1,0 +1,122 @@
+# =============================================================================
+# Sluice — Webex Event Gateway : local stack
+# Reliability core: Kafka (KRaft) + Postgres + Redis + the Spring Boot edge.
+# Observability services are added in a later milestone (compose.observability).
+#
+#   docker compose up --build
+# =============================================================================
+name: sluice
+
+services:
+  # --------------------------------------------------------------------------
+  # Kafka 3.9 in KRaft mode (no ZooKeeper). Dual listeners: INTERNAL for other
+  # containers (kafka:9092), EXTERNAL for host tools (localhost:29092).
+  # --------------------------------------------------------------------------
+  kafka:
+    image: apache/kafka:3.9.0
+    container_name: sluice-kafka
+    ports:
+      - "29092:29092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,EXTERNAL://:29092
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
+
+  # --------------------------------------------------------------------------
+  # Postgres: idempotency ledger + transactional outbox + tenant secrets.
+  # --------------------------------------------------------------------------
+  postgres:
+    image: postgres:16-alpine
+    container_name: sluice-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: gateway
+      POSTGRES_USER: ${POSTGRES_USER:-gateway}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-gateway}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-gateway} -d gateway"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # --------------------------------------------------------------------------
+  # Redis: optional hot dedupe cache in front of Postgres on the ack path.
+  # --------------------------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: sluice-redis
+    ports:
+      - "6379:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # --------------------------------------------------------------------------
+  # The gateway edge (ingest + outbox relay + sample consumer in one app).
+  # --------------------------------------------------------------------------
+  gateway-core:
+    build:
+      context: ./services/gateway-core
+    container_name: sluice-gateway-core
+    ports:
+      - "8080:8080"
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      POSTGRES_URL: jdbc:postgresql://postgres:5432/gateway
+      POSTGRES_USER: ${POSTGRES_USER:-gateway}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-gateway}
+      REDIS_URL: redis://redis:6379
+      GATEWAY_MASTER_KEY: ${GATEWAY_MASTER_KEY:?set GATEWAY_MASTER_KEY in .env}
+      BOOTSTRAP_TENANT: ${BOOTSTRAP_TENANT:-dev}
+      WEBEX_WEBHOOK_SECRET: ${WEBEX_WEBHOOK_SECRET:-}
+      WEBEX_API_BASE: ${WEBEX_API_BASE:-https://webexapis.com/v1}
+      WEBEX_BOT_TOKEN: ${WEBEX_BOT_TOKEN:-}
+      MERAKI_WEBHOOK_SECRET: ${MERAKI_WEBHOOK_SECRET:-}
+      MERAKI_API_BASE: ${MERAKI_API_BASE:-https://api.meraki.com/api/v1}
+      SPRING_PROFILES_ACTIVE: docker
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health | grep -q UP || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+
+volumes:
+  kafka-data:
+  pgdata:
+  redis-data:

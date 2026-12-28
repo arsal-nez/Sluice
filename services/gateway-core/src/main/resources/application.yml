@@ -1,0 +1,82 @@
+spring:
+  application:
+    name: gateway-core
+  threads:
+    virtual:
+      enabled: true          # Java 21 virtual threads: blocking ack handler scales
+  datasource:
+    url: ${POSTGRES_URL:jdbc:postgresql://localhost:5432/gateway}
+    username: ${POSTGRES_USER:gateway}
+    password: ${POSTGRES_PASSWORD:gateway}
+    hikari:
+      maximum-pool-size: 16
+      pool-name: sluice-pool
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+  data:
+    redis:
+      url: ${REDIS_URL:redis://localhost:6379}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:29092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      properties:
+        enable.idempotence: true           # no duplicate records on producer retry
+        max.in.flight.requests.per.connection: 5
+        retries: 2147483647
+    consumer:
+      group-id: gateway-core
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      enable-auto-commit: false
+      properties:
+        metadata.max.age.ms: 5000          # discover newly-created topics quickly (pattern subscription)
+    listener:
+      ack-mode: record                     # commit offset only after the record is handled
+
+server:
+  port: 8080
+  # Capture the raw body ourselves; never let a JSON parser touch it before HMAC.
+  tomcat:
+    max-swallow-size: -1
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      application: gateway-core
+
+logging:
+  level:
+    root: INFO
+    com.arsalnez.sluice: DEBUG
+
+# ---------------------------------------------------------------------------
+# Sluice application config (bound by SluiceProperties)
+# ---------------------------------------------------------------------------
+sluice:
+  master-key: ${GATEWAY_MASTER_KEY:}
+  bootstrap-tenant: ${BOOTSTRAP_TENANT:dev}
+  topic-prefix: ""                         # topics are "<source>.<resource>"
+  outbox:
+    poll-interval-ms: 500
+    batch-size: 200
+  webex:
+    api-base: ${WEBEX_API_BASE:https://webexapis.com/v1}
+    bot-token: ${WEBEX_BOT_TOKEN:}
+    webhook-secret: ${WEBEX_WEBHOOK_SECRET:}
+  meraki:
+    api-base: ${MERAKI_API_BASE:https://api.meraki.com/api/v1}
+    api-key: ${MERAKI_API_KEY:}
+    webhook-secret: ${MERAKI_WEBHOOK_SECRET:}
