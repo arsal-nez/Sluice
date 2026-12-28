@@ -59,6 +59,13 @@
             <artifactId>spring-kafka</artifactId>
         </dependency>
 
+        <!-- Resilience: circuit breaker around the Webex callback (bulkhead the sink) -->
+        <dependency>
+            <groupId>io.github.resilience4j</groupId>
+            <artifactId>resilience4j-circuitbreaker</artifactId>
+            <version>2.2.0</version>
+        </dependency>
+
         <!-- Optional hot dedupe cache -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
