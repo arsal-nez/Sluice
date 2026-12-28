@@ -83,12 +83,15 @@ class WebexMessaging:
         # attachments. Auth is a Webex OAuth bearer token with the spark:mcp scope (plus
         # spark:messages_write). Falls back to REST on any mismatch.
         import anyio
-        from mcp.client.streamable_http import streamablehttp_client
+        from mcp.client.streamable_http import streamable_http_client, create_mcp_http_client
         from mcp import ClientSession
 
         async def _run() -> str:
             headers = {"Authorization": f"Bearer {self.cfg.webex_mcp_token}"}
-            async with streamablehttp_client(self.cfg.webex_mcp_url, headers=headers) as (r, w, _):
+            # The streamable-HTTP client takes a pre-built http client (for auth headers),
+            # not a `headers=` kwarg, and yields a (read, write) pair.
+            async with create_mcp_http_client(headers=headers) as http_client:
+              async with streamable_http_client(self.cfg.webex_mcp_url, http_client=http_client) as (r, w):
                 async with ClientSession(r, w) as session:
                     await session.initialize()
                     result = await session.call_tool(

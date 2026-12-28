@@ -128,10 +128,22 @@ against developer.webex.com/mcp/docs/messaging-mcp-server:
   Minimum for posting a card: `spark:mcp spark:messages_write` (add `spark:rooms_read` to
   be safe). A plain bot token is **not confirmed** to work — use the OAuth token.
 - **Send/card tool:** `webex-create-message` (supports adaptive-card attachments).
+- **Transport (verified against the installed `mcp` SDK):** streamable HTTP. Build an
+  auth'd client with `create_mcp_http_client(headers={"Authorization": "Bearer <token>"})`
+  and pass it to `streamable_http_client(url, http_client=...)` — the function takes a
+  pre-built client, **not** a `headers=` kwarg, and yields a `(read, write)` pair (the
+  older `streamablehttp_client` name / 3-tuple no longer exist). See `_post_via_mcp`.
 - **Admin enablement:** the server **must be enabled by an org admin in Webex Control Hub**
-  before use, and it appears to be an enterprise/paid feature. On a free/personal Webex
-  account it is likely unavailable — in which case the REST path (bot token) is all you
-  need; nothing is lost functionally.
+  before use (Apps → Agentic Apps → Webex Messaging: enable, set the audience to include
+  the user, Access = Allowed, enable the tools), and it appears to be an enterprise/paid
+  feature. On a free/personal Webex account it is likely unavailable — in which case the
+  REST path (bot token) is all you need; nothing is lost functionally.
+- **Current status for this deployment:** the client path is proven correct — the
+  `spark:mcp` OAuth token is accepted and the MCP protocol handshake succeeds — but the
+  server still returns `MCPError: "You don't have access to this MCP server yet. Ask your
+  administrator to enable it for your account or organization."` This is a server-side
+  access grant (org/account enablement + audience), not a code issue; until it clears,
+  the agent transparently falls back to the REST path and posts cards normally.
 
 ### Steps (this reuses the OAuth flow from integration 1)
 
