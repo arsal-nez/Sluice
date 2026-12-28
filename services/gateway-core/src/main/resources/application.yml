@@ -35,8 +35,11 @@ spring:
       enable-auto-commit: false
       properties:
         metadata.max.age.ms: 5000          # discover newly-created topics quickly (pattern subscription)
+    template:
+      observation-enabled: true            # inject traceparent into produced records
     listener:
       ack-mode: record                     # commit offset only after the record is handled
+      observation-enabled: true            # continue the trace from Kafka record headers
 
 server:
   port: 8080
@@ -56,6 +59,12 @@ management:
   metrics:
     tags:
       application: gateway-core
+  tracing:
+    sampling:
+      probability: 1.0                     # sample everything in dev
+  otlp:
+    tracing:
+      endpoint: ${OTEL_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
 
 logging:
   level:

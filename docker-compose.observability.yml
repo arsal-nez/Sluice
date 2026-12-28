@@ -1,0 +1,83 @@
+# =============================================================================
+# Sluice — observability overlay: OpenTelemetry Collector, Jaeger, Prometheus,
+# Grafana, Loki, Promtail. Run MERGED with the base stack so services share a
+# network and resolve each other by name:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.observability.yml up --build
+#
+# UIs:  Grafana http://localhost:3000 (anon admin) · Jaeger http://localhost:16686
+#       Prometheus http://localhost:9090
+# =============================================================================
+
+services:
+  otel-collector:
+    image: otel/opentelemetry-collector:0.116.0
+    container_name: sluice-otel-collector
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./deploy/observability/otel-collector-config.yaml:/etc/otelcol/config.yaml:ro
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+    depends_on:
+      - jaeger
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    container_name: sluice-jaeger
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "16686:16686"   # UI
+
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    container_name: sluice-prometheus
+    volumes:
+      - ./deploy/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    container_name: sluice-grafana
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_DEFAULT_THEME: dark
+    volumes:
+      - ./deploy/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-storage:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+      - loki
+      - jaeger
+
+  loki:
+    image: grafana/loki:3.3.0
+    container_name: sluice-loki
+    command: ["-config.file=/etc/loki/local-config.yaml"]
+    volumes:
+      - ./deploy/observability/loki-config.yaml:/etc/loki/local-config.yaml:ro
+      - loki-data:/loki
+    ports:
+      - "3100:3100"
+
+  promtail:
+    image: grafana/promtail:3.3.0
+    container_name: sluice-promtail
+    command: ["-config.file=/etc/promtail/config.yaml"]
+    volumes:
+      - ./deploy/observability/promtail-config.yaml:/etc/promtail/config.yaml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      - loki
+
+volumes:
+  grafana-storage:
+  loki-data:

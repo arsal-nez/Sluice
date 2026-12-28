@@ -1,0 +1,10 @@
+# Overrides active under the "docker" profile (set by docker-compose).
+management:
+  otlp:
+    tracing:
+      endpoint: ${OTEL_TRACES_ENDPOINT:http://otel-collector:4318/v1/traces}
+
+logging:
+  structured:
+    format:
+      console: ecs          # structured JSON logs (trace.id/span.id included) for Loki
