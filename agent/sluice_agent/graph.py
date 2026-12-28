@@ -114,9 +114,12 @@ def build_graph(cfg: AgentConfig, policy: PolicyEngine, audit: AuditLog, webex: 
         orig = ev.get("origTopic") or ""
         # Tenant is not carried in the Webex envelope payload; default to 'dev'.
         tenant = cfg_replay_tenant()
+        # Scope the replay to the single failed resource (its Kafka key) so approving a
+        # triage re-emits only that event, not the whole topic (avoids amplification).
+        key = ev.get("key")
         try:
-            res = local_tools.replay_events(cfg, tenant, orig)
-            return {"result": {"status": "replayed", "job": res}}
+            res = local_tools.replay_events(cfg, tenant, orig, key=key)
+            return {"result": {"status": "replayed", "job": res, "scoped_key": key}}
         except Exception as e:
             return {"result": {"status": "error", "error": str(e)}}
 

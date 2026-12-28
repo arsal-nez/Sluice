@@ -8,6 +8,10 @@ import java.time.OffsetDateTime;
 /**
  * Replay request. Provide an offset range OR a timestamp range (ISO-8601). If neither
  * start is given, replay from the beginning; if neither end, to the current end.
+ *
+ * <p>{@code key} optionally scopes the replay to a single resource: only records whose
+ * Kafka key equals it are re-emitted (e.g. replay just the one DLQ'd message rather than
+ * the whole topic). Null/blank means replay every key in the window.
  */
 public record ReplayRequest(
         @NotBlank String topic,
@@ -15,7 +19,8 @@ public record ReplayRequest(
         Long toOffset,
         String fromTimestamp,
         String toTimestamp,
-        String targetTopic) {
+        String targetTopic,
+        String key) {
 
     public Long fromTimestampMs() { return parse(fromTimestamp); }
     public Long toTimestampMs() { return parse(toTimestamp); }

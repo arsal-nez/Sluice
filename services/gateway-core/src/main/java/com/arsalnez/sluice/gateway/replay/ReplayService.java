@@ -101,6 +101,9 @@ public class ReplayService {
                     if (req.toTimestampMs() != null && r.timestamp() >= req.toTimestampMs()) {
                         continue;
                     }
+                    if (req.key() != null && !req.key().isBlank() && !req.key().equals(r.key())) {
+                        continue; // scoped to a single resource key
+                    }
                     kafka.send(target, r.key(), r.value());
                     job.incr();
                 }

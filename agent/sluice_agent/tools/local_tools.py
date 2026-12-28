@@ -85,14 +85,19 @@ def get_logs(cfg: AgentConfig, query: str, limit: int = 50, timeout_s: float = 5
 
 
 def replay_events(cfg: AgentConfig, tenant: str, topic: str,
-                  from_timestamp: str | None = None, timeout_s: float = 10.0) -> dict[str, Any]:
+                  from_timestamp: str | None = None, key: str | None = None,
+                  timeout_s: float = 10.0) -> dict[str, Any]:
     """GUARDED WRITE — only call after the policy engine has recorded an approval.
 
-    Starts a gateway replay job (POST /api/tenants/{tenant}/replay).
+    Starts a gateway replay job (POST /api/tenants/{tenant}/replay). When ``key`` is
+    given the replay is scoped to that single resource, so approving a triage replays
+    only the one failed event rather than the whole topic.
     """
     body: dict[str, Any] = {"topic": topic}
     if from_timestamp:
         body["fromTimestamp"] = from_timestamp
+    if key:
+        body["key"] = key
     r = httpx.post(f"{cfg.gateway_base}/api/tenants/{tenant}/replay", json=body, timeout=timeout_s)
     r.raise_for_status()
     return r.json()
