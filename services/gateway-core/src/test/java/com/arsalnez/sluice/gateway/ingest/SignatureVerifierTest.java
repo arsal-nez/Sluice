@@ -68,6 +68,24 @@ class SignatureVerifierTest {
     }
 
     @Test
+    void acceptsRealWebexCombinedHeaderFormat() {
+        // Webex actually sends: "SHA-256=<hex>, SHA-512=<hex>" (labelled, comma-separated).
+        String combined = "SHA-256=" + SHA256 + ", SHA-512=" + SHA512;
+        assertThat(verifier.verifyWebex(SECRET, BODY, combined, SHA1)).isTrue();
+    }
+
+    @Test
+    void acceptsSingleLabelledWebexToken() {
+        assertThat(verifier.verifyWebex(SECRET, BODY, "SHA-256=" + SHA256, null)).isTrue();
+        assertThat(verifier.verifyWebex(SECRET, BODY, "SHA-512=" + SHA512, null)).isTrue();
+    }
+
+    @Test
+    void rejectsLabelledTokenWithWrongHex() {
+        assertThat(verifier.verifyWebex(SECRET, BODY, "SHA-256=deadbeef", null)).isFalse();
+    }
+
+    @Test
     void rejectsWhenNoSignaturePresent() {
         assertThat(verifier.verifyWebex(SECRET, BODY, null, null)).isFalse();
         assertThat(verifier.verifyWebex(SECRET, BODY, "  ", "")).isFalse();

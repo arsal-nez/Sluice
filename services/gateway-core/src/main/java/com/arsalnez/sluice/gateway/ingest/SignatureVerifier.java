@@ -50,15 +50,48 @@ public class SignatureVerifier {
         if (secret == null || secret.length == 0) {
             return false;
         }
+        // X-Webex-Signature is a comma-separated list of "ALG=hex" tokens
+        // (e.g. "SHA-256=<hex>, SHA-512=<hex>"); a bare hex value is also accepted for
+        // back-compat. Verify if ANY listed digest matches.
         if (webexSig != null && !webexSig.isBlank()) {
-            String sig = webexSig.trim();
-            Algorithm alg = (sig.length() == Algorithm.SHA512.hexLength) ? Algorithm.SHA512 : Algorithm.SHA256;
-            return matches(secret, rawBody, sig, alg);
+            for (String part : webexSig.split(",")) {
+                String token = part.trim();
+                if (token.isEmpty()) {
+                    continue;
+                }
+                int eq = token.indexOf('=');
+                if (eq >= 0) {
+                    Algorithm alg = algorithmFromLabel(token.substring(0, eq));
+                    String hex = token.substring(eq + 1).trim();
+                    if (alg != null && matches(secret, rawBody, hex, alg)) {
+                        return true;
+                    }
+                } else {
+                    // Bare hex: infer algorithm from length (64 -> SHA256, 128 -> SHA512).
+                    Algorithm alg = (token.length() == Algorithm.SHA512.hexLength)
+                            ? Algorithm.SHA512 : Algorithm.SHA256;
+                    if (matches(secret, rawBody, token, alg)) {
+                        return true;
+                    }
+                }
+            }
+            return false; // header present but no listed digest matched -> reject (Webex preferred)
         }
+        // Fall back to the legacy X-Spark-Signature (HMAC-SHA1) only when X-Webex is absent.
         if (sparkSig != null && !sparkSig.isBlank()) {
             return matches(secret, rawBody, sparkSig.trim(), Algorithm.SHA1);
         }
         return false;
+    }
+
+    /** Map a Webex algorithm label such as "SHA-256" / "sha256" to an {@link Algorithm}. */
+    private static Algorithm algorithmFromLabel(String label) {
+        switch (label.toUpperCase(Locale.ROOT).replace("-", "").trim()) {
+            case "SHA1":   return Algorithm.SHA1;
+            case "SHA256": return Algorithm.SHA256;
+            case "SHA512": return Algorithm.SHA512;
+            default:       return null;
+        }
     }
 
     /** Low-level check used by tests: HMAC(alg, secret, body) == providedHex (constant-time). */
