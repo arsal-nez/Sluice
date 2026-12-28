@@ -1,0 +1,31 @@
+name: Webex OpenAPI drift
+
+# Nightly canary: the Webex OpenAPI specs are the source of truth for the resource
+# shapes the gateway hydrates. If they change, review the hydration code. Informational
+# only — it never fails the build (it raises a warning annotation instead).
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Hash the Webex OpenAPI specs and compare to baseline
+        run: |
+          set -e
+          git clone --depth 1 https://github.com/webex/webex-openapi-specs.git spec || {
+            echo "::warning::could not clone webex-openapi-specs"; exit 0; }
+          HASH=$(find spec -type f \( -name '*.json' -o -name '*.yaml' -o -name '*.yml' \) \
+                   -not -path '*/.git/*' | sort | xargs sha256sum | sha256sum | cut -d' ' -f1)
+          echo "current specs hash: $HASH"
+          BASE=$(sed -n '1p' docs/webex-openapi.sha 2>/dev/null || true)
+          if [ -z "$BASE" ]; then
+            echo "no baseline recorded yet (docs/webex-openapi.sha). Current: $HASH"
+          elif [ "$HASH" != "$BASE" ]; then
+            echo "::warning::Webex OpenAPI specs changed (baseline $BASE -> $HASH). Review hydration code."
+          else
+            echo "no drift."
+          fi

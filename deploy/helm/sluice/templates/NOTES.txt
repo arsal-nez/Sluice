@@ -1,0 +1,16 @@
+Sluice is deploying as release "{{ .Release.Name }}".
+
+Watch rollout:
+  kubectl get pods -l app.kubernetes.io/instance={{ .Release.Name }} -w
+
+Port-forward the ingest edge:
+  kubectl port-forward svc/{{ .Release.Name }}-gateway-core {{ .Values.service.port }}:{{ .Values.service.port }}
+  # then POST to http://localhost:{{ .Values.service.port }}/ingest/webex/{tenant}
+
+Health:
+  kubectl port-forward svc/{{ .Release.Name }}-gateway-core 8080:8080
+  curl http://localhost:8080/actuator/health
+{{- if not .Values.secrets.masterKey }}
+
+WARNING: secrets.masterKey was empty — set it (base64 32 bytes) or the gateway will not start.
+{{- end }}

@@ -1,0 +1,48 @@
+# Default values for the Sluice chart. Override per environment with -f values-<env>.yaml.
+
+image:
+  repository: ghcr.io/arsal-nez/sluice-gateway-core
+  tag: latest
+  pullPolicy: IfNotPresent
+
+replicaCount: 1
+
+service:
+  type: ClusterIP
+  port: 8080
+
+# Non-secret configuration passed to the gateway.
+env:
+  WEBEX_API_BASE: https://webexapis.com/v1
+  MERAKI_API_BASE: https://api.meraki.com/api/v1
+  BOOTSTRAP_TENANT: dev
+  PUBLIC_BASE_URL: ""
+
+# Secrets — provide at install time, e.g.
+#   helm install sluice ./deploy/helm/sluice \
+#     --set-string secrets.masterKey="$(openssl rand -base64 32)" \
+#     --set-string secrets.webexWebhookSecret=... --set-string secrets.webexBotToken=...
+secrets:
+  masterKey: ""              # GATEWAY_MASTER_KEY (base64 32 bytes) — REQUIRED
+  webexWebhookSecret: ""
+  webexBotToken: ""
+  merakiWebhookSecret: ""
+
+# Bundled infra for a self-contained kind/minikube demo. Disable these and point the
+# env URLs at managed services for production.
+postgres:
+  enabled: true
+  image: postgres:16-alpine
+  user: gateway
+  password: gateway
+  db: gateway
+
+redis:
+  enabled: true
+  image: redis:7-alpine
+
+kafka:
+  enabled: true
+  image: apache/kafka:3.9.0
+
+resources: {}
