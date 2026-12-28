@@ -1,0 +1,49 @@
+[
+  { "name": "token-401-permanent", "expected_root_cause": "token_expired",
+    "dlq_event": { "topic": "webex.messages.DLQ", "origTopic": "webex.messages", "key": "msg-1",
+      "reason": "permanent: 401 from webex", "payload": {"resource":"messages","event":"created","data":{"id":"msg-1"}} } },
+
+  { "name": "token-refresh-unavailable", "expected_root_cause": "token_expired",
+    "dlq_event": { "topic": "webex.messages.DLQ", "origTopic": "webex.messages", "key": "msg-2",
+      "reason": "unauthorized: token refresh unavailable", "payload": {"resource":"messages","data":{"id":"msg-2"}} } },
+
+  { "name": "rate-limited-429-max-retries", "expected_root_cause": "rate_limited",
+    "dlq_event": { "topic": "webex.messages.DLQ", "origTopic": "webex.messages", "key": "msg-3",
+      "reason": "max-retries: 429 from webex", "payload": {"resource":"messages","data":{"id":"msg-3"}} } },
+
+  { "name": "rate-limited-retry-after", "expected_root_cause": "rate_limited",
+    "dlq_event": { "topic": "webex.messages.DLQ", "origTopic": "webex.messages", "key": "msg-4",
+      "reason": "max-retries: rate limited (429, Retry-After 120) from webex", "payload": {"resource":"messages","data":{"id":"msg-4"}} } },
+
+  { "name": "downstream-503", "expected_root_cause": "downstream_5xx",
+    "dlq_event": { "topic": "webex.messages.DLQ", "origTopic": "webex.messages", "key": "msg-5",
+      "reason": "max-retries: 503 from webex", "payload": {"resource":"messages","data":{"id":"msg-5"}} } },
+
+  { "name": "downstream-circuit-open", "expected_root_cause": "downstream_5xx",
+    "dlq_event": { "topic": "webex.messages.DLQ", "origTopic": "webex.messages", "key": "msg-6",
+      "reason": "permanent: circuit open for webex", "payload": {"resource":"messages","data":{"id":"msg-6"}} } },
+
+  { "name": "downstream-502-gateway", "expected_root_cause": "downstream_5xx",
+    "dlq_event": { "topic": "webex.rooms.DLQ", "origTopic": "webex.rooms", "key": "room-1",
+      "reason": "max-retries: 502 from webex", "payload": {"resource":"rooms","data":{"id":"room-1"}} } },
+
+  { "name": "malformed-unparseable", "expected_root_cause": "malformed_payload",
+    "dlq_event": { "topic": "webex.messages.DLQ", "origTopic": "webex.messages", "key": "msg-7",
+      "reason": "poison: unparseable payload", "payload": {"_raw":"not json"} } },
+
+  { "name": "malformed-missing-data-id", "expected_root_cause": "malformed_payload",
+    "dlq_event": { "topic": "webex.messages.DLQ", "origTopic": "webex.messages", "key": "msg-8",
+      "reason": "poison: missing data.id", "payload": {"resource":"messages","event":"created"} } },
+
+  { "name": "malformed-missing-alertid", "expected_root_cause": "malformed_payload",
+    "dlq_event": { "topic": "meraki.alerts.DLQ", "origTopic": "meraki.alerts", "key": "alert-1",
+      "reason": "poison: missing alertId", "payload": {"alertType":"Motion detected"} } },
+
+  { "name": "invalid-signature-replay", "expected_root_cause": "invalid_signature",
+    "dlq_event": { "topic": "webex.messages.DLQ", "origTopic": "webex.messages", "key": "msg-9",
+      "reason": "invalid signature on replayed delivery", "payload": {"resource":"messages","data":{"id":"msg-9"}} } },
+
+  { "name": "unknown-404", "expected_root_cause": "unknown",
+    "dlq_event": { "topic": "webex.messages.DLQ", "origTopic": "webex.messages", "key": "msg-10",
+      "reason": "permanent: 404 from webex", "payload": {"resource":"messages","data":{"id":"msg-10"}} } }
+]

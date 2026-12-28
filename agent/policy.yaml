@@ -1,0 +1,38 @@
+# =============================================================================
+# Tool allowlist + policy for the DLQ triage agent.
+#
+# This file — not the model, and not the content of any Webex message or DLQ
+# payload — decides what may run. Each tool has a risk class; the rules map risk to
+# an action. Writes need a recorded human approval; destructive tools are always
+# denied in agent/CI mode (mirrors Meraki's read-only MCP and pyATS' config flag).
+# =============================================================================
+
+budgets:
+  rate_per_minute: 120        # official Webex MCP limit
+  max_concurrency: 10         # official Webex MCP limit
+
+rules:
+  read: allow
+  write: require_approval
+  destructive: deny
+
+servers:
+  webex-messaging-mcp:
+    url: https://mcp.webexapis.com/mcp/webex-messaging
+    tools:
+      list_rooms:    { risk: read }
+      list_messages: { risk: read }
+      get_message:   { risk: read }
+      # Posting the RCA card is HOW approval is requested, so it is exempt from the
+      # approval gate (but still rate/concurrency-limited and audited).
+      post_message:  { risk: write, approval_exempt: true }
+      delete_room:   { risk: destructive }
+      delete_message:{ risk: destructive }
+
+  local:
+    tools:
+      get_dlq_events: { risk: read }
+      get_trace:      { risk: read }
+      get_logs:       { risk: read }
+      # Replay is a guarded write: blocked until an Approve is logged for the task.
+      replay_events:  { risk: write }

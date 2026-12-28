@@ -1,0 +1,4 @@
+{
+  "min_accuracy": 0.9,
+  "note": "CI gate: run_evals.py exits non-zero if diagnosis accuracy on golden.json drops below this. The offline heuristic backend scores 1.0 on this set by construction; set DIAGNOSE_BACKEND=openai (with OPENAI_API_KEY) to grade the real model."
+}
