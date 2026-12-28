@@ -42,9 +42,13 @@ class IngestDedupeIntegrationTest {
             new PostgreSQLContainer<>(DockerImageName.parse("postgres:16-alpine"))
                     .withDatabaseName("gateway");
 
+    // Confluent's KRaft container (cp-kafka 7.8.0) — the apache/kafka image's StorageTool
+    // rejects the advertised.listeners 0.0.0.0 that Testcontainers passes at format time.
+    // cp-kafka > 7.8.0 regresses (testcontainers-java#10093), so pin 7.8.0.
     @Container
-    static final org.testcontainers.kafka.KafkaContainer KAFKA =
-            new org.testcontainers.kafka.KafkaContainer(DockerImageName.parse("apache/kafka:3.9.0"));
+    static final org.testcontainers.kafka.ConfluentKafkaContainer KAFKA =
+            new org.testcontainers.kafka.ConfluentKafkaContainer(
+                    DockerImageName.parse("confluentinc/cp-kafka:7.8.0"));
 
     private static final String TENANT = "dev";
     private static final String SECRET = "dedupe-it-secret";
