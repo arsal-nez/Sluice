@@ -119,20 +119,38 @@ exchanges a refresh token for a fresh access token. It just needs credentials.
 ## Optional integration 2 — Webex Messaging MCP (governed posting path)
 
 The agent prefers the official Webex Messaging MCP server over raw REST when a token is
-present (`tools/webex.py::_post_via_mcp`, falls back to REST on any mismatch).
+present (`tools/webex.py::_post_via_mcp`, falls back to REST on any mismatch). Verified
+against developer.webex.com/mcp/docs/messaging-mcp-server:
 
-1. Enable the Messaging MCP server for your org (Control Hub admin) — see
-   developer.webex.com/mcp/docs/messaging-mcp-server.
-2. Obtain a bearer token with the **`spark:mcp`** scope.
-3. Set in `.env`:
+- **Server URL:** `https://mcp.webexapis.com/mcp/webex-messaging` (the `WEBEX_MCP_URL` default).
+- **Auth:** a Webex **OAuth bearer token** (user-authorized; the server acts on behalf of
+  the authenticated user) with the **`spark:mcp`** scope plus the messaging scopes.
+  Minimum for posting a card: `spark:mcp spark:messages_write` (add `spark:rooms_read` to
+  be safe). A plain bot token is **not confirmed** to work — use the OAuth token.
+- **Send/card tool:** `webex-create-message` (supports adaptive-card attachments).
+- **Admin enablement:** the server **must be enabled by an org admin in Webex Control Hub**
+  before use, and it appears to be an enterprise/paid feature. On a free/personal Webex
+  account it is likely unavailable — in which case the REST path (bot token) is all you
+  need; nothing is lost functionally.
+
+### Steps (this reuses the OAuth flow from integration 1)
+
+1. **Org admin** enables the Messaging MCP server in Webex Control Hub (Provisioning on
+   Control Hub). Without this, `spark:mcp` won't be grantable.
+2. Add `spark:mcp` (and the messaging scopes above) to your integration's **Scopes**.
+3. Re-run the OAuth authorization-code flow (same as integration 1) but request
+   `spark:mcp` in the `scope` — the resulting **access token** is your `WEBEX_MCP_TOKEN`.
+4. Set in `.env`:
 
    ```
-   WEBEX_MCP_TOKEN=...
+   WEBEX_MCP_TOKEN=<oauth access token with spark:mcp>
    WEBEX_MCP_URL=https://mcp.webexapis.com/mcp/webex-messaging   # default
+   AGENT_WEBEX_ROOM_ID=<room id>                                 # already set
    ```
 
-4. `docker compose up -d --force-recreate agent`. Card posts now go through the governed
-   MCP path; the audit log records `post_message` either way.
+5. `docker compose up -d --force-recreate agent`. Card posts now go through the governed
+   MCP path (`webex-create-message`); the audit log records `post_message` either way,
+   and it falls back to REST automatically if MCP is unavailable.
 
 ---
 

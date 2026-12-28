@@ -78,9 +78,10 @@ class WebexMessaging:
         return r.json().get("id", "")
 
     def _post_via_mcp(self, card: dict[str, Any], markdown: str) -> str:
-        # Best-effort call to the official Webex Messaging MCP server. Confirm the exact
-        # tool name/schema against developer.webex.com/mcp/docs/messaging-mcp-server; this
-        # falls back to REST on any mismatch.
+        # Official Webex Messaging MCP server (https://mcp.webexapis.com/mcp/webex-messaging).
+        # The send/card tool is "webex-create-message" and it supports adaptive-card
+        # attachments. Auth is a Webex OAuth bearer token with the spark:mcp scope (plus
+        # spark:messages_write). Falls back to REST on any mismatch.
         import anyio
         from mcp.client.streamable_http import streamablehttp_client
         from mcp import ClientSession
@@ -91,7 +92,7 @@ class WebexMessaging:
                 async with ClientSession(r, w) as session:
                     await session.initialize()
                     result = await session.call_tool(
-                        "create_message",
+                        "webex-create-message",
                         {"roomId": self.cfg.webex_room_id, "markdown": markdown,
                          "attachments": [attachment(card)]},
                     )
