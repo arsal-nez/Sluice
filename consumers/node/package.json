@@ -1,0 +1,19 @@
+{
+  "name": "sluice-node-consumer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Sample Node/TypeScript consumer for the Sluice Webex Event Gateway",
+  "scripts": {
+    "start": "tsx consumer.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "kafkajs": "^2.2.4"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "@types/node": "^22.10.2"
+  }
+}

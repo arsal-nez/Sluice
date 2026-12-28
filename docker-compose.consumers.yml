@@ -1,0 +1,28 @@
+# =============================================================================
+# Sluice — sample polyglot consumers (FR9). Run merged with the base stack:
+#   docker compose -f docker-compose.yml -f docker-compose.consumers.yml up --build
+# =============================================================================
+services:
+  python-consumer:
+    build:
+      context: ./consumers/python
+    container_name: sluice-python-consumer
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      GROUP_ID: sample-python-consumer
+    depends_on:
+      kafka:
+        condition: service_healthy
+    restart: unless-stopped
+
+  node-consumer:
+    build:
+      context: ./consumers/node
+    container_name: sluice-node-consumer
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      GROUP_ID: sample-node-consumer
+    depends_on:
+      kafka:
+        condition: service_healthy
+    restart: unless-stopped
