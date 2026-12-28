@@ -8,10 +8,13 @@ It is a small, honest version of the platform the Cisco Webex Developer Platform
 runs in production: a thin, fast **ingest edge** and a set of **asynchronous consumers**,
 with Kafka as the durable buffer between them.
 
-> Status: **active build.** The reliability core (ingest edge → idempotency → outbox →
-> Kafka → consumer) is implemented and tested. Resilience, platform APIs, Meraki,
-> observability, polyglot consumers, CI/Helm and the DLQ-triage agent follow — see
-> [Roadmap](#roadmap).
+> Status: **feature-complete.** Reliability core, resilience (retries/DLQ/`Retry-After`/
+> OAuth refresh), platform APIs (subscriptions, replay, OpenAPI), Meraki source,
+> full observability stack, polyglot consumers, CI + Helm, and the governed DLQ-triage
+> agent are all implemented. See [Roadmap](#roadmap).
+>
+> **Run it:** [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) · **Credentials:**
+> [`docs/CREDENTIALS.md`](docs/CREDENTIALS.md) · **Agent:** [`agent/README.md`](agent/README.md)
 
 ---
 
@@ -48,6 +51,27 @@ Sluice solves this once, as a reusable, multi-tenant platform service.
 The edge does the minimum to accept an event safely and returns 202 immediately.
 Everything slow or failure-prone (calling Webex back, writing to sinks) happens in
 consumers that retry independently — so a Webex slowdown can never disable the webhook.
+
+### Full system
+
+```
+ ingest edge ─► Kafka ─► hydration consumer ─► Webex API (RestClient)
+                            │                    • circuit breaker (resilience4j)
+                            │                    • 401 → OAuth token refresh
+                            │                    • 429 → Retry-After-aware limiter
+                            ├─ transient/too-slow ─► .retry.5s ─► .retry.1m ─► consumer re-tries
+                            └─ permanent / exhausted ─────────────────────────► *.DLQ
+                                                                                   │
+   Platform APIs (springdoc/OpenAPI):                                              ▼
+     • POST /api/tenants/{t}/subscriptions   (provisions the Webex webhook)   DLQ triage agent
+     • POST /api/tenants/{t}/replay          (by offset or timestamp)         (LangGraph + OpenAI,
+                                                                               policy-governed,
+   Observability: Micrometer → OTLP → OTel Collector → Jaeger;                 human approval)
+                  /actuator/prometheus → Prometheus → Grafana; Loki + Promtail
+```
+
+Meraki is a second source: its `sharedSecret` is verified (constant-time) and **redacted**
+before storage; alerts are self-contained (no hydration callback) and deduped on `alertId`.
 
 ### Reliability patterns
 
@@ -104,19 +128,26 @@ Health & metrics: <http://localhost:8080/actuator/health>,
 
 ```
 Sluice/
-├── docker-compose.yml           # Kafka (KRaft) + Postgres + Redis + edge
-├── .env.example                 # all configuration, documented
+├── docker-compose.yml                    # core: Kafka (KRaft) + Postgres + Redis + edge
+├── docker-compose.observability.yml      # OTel Collector + Jaeger + Prometheus + Grafana + Loki
+├── docker-compose.consumers.yml          # Python + Node sample consumers
+├── .env.example                          # all configuration, documented
 ├── services/
-│   └── gateway-core/            # Java 21 + Spring Boot 3 ingest edge
+│   └── gateway-core/                     # Java 21 + Spring Boot 3 ingest edge
 │       ├── src/main/java/com/arsalnez/sluice/gateway/
-│       │   ├── ingest/          # controller, signature verifier, ingest service
-│       │   ├── outbox/          # ledger writer (tx), outbox relay
-│       │   ├── tenant/          # encrypted per-tenant secrets + dev bootstrap
-│       │   ├── kafka/           # topic naming + on-demand provisioning
-│       │   ├── consumer/        # sample logging consumer
-│       │   └── crypto/          # AES-256-GCM secret cipher
-│       └── src/test/java/…      # HMAC known-answer + Testcontainers dedupe proof
-└── (coming) consumers/ agent/ deploy/ docs/
+│       │   ├── ingest/  outbox/  tenant/  kafka/  crypto/   # reliability core
+│       │   ├── consumer/                 # hydration, retry router, retry/DLQ consumers
+│       │   ├── webex/                     # RestClient, circuit breaker, Retry-After limiter, OAuth refresh
+│       │   ├── subscription/  replay/    # platform APIs
+│       │   └── web/                       # RFC-7807 error handling
+│       └── src/test/java/…               # HMAC known-answer + Testcontainers dedupe proof
+├── consumers/{python,node}/              # polyglot sample consumers
+├── agent/                                # DLQ triage agent (LangGraph + OpenAI, policy + evals)
+├── deploy/
+│   ├── observability/                    # Prometheus/Grafana/Loki/OTel configs + dashboard
+│   └── helm/sluice/                      # Helm chart for kind/minikube
+├── .github/workflows/                    # CI + nightly OpenAPI drift canary
+└── docs/                                 # DEPLOYMENT.md, CREDENTIALS.md
 ```
 
 ## Tests
@@ -136,17 +167,16 @@ one ledger row, one outbox row, and one Kafka record.**
 
 - [x] Reliability core: ingest edge, idempotency ledger, transactional outbox, Kafka, sample consumer, docker-compose
 - [x] HMAC known-answer tests + Testcontainers dedupe/outbox proof
-- [ ] Resilience: retry topics, DLQ, `Retry-After`-aware limiter, OAuth token refresh
-- [ ] Platform APIs: subscription CRUD + replay + OpenAPI
-- [ ] Meraki second source (`sharedSecret` in body, dedupe on `alertId`)
-- [ ] Observability: OpenTelemetry traces, Prometheus, Grafana, Jaeger, Loki
-- [ ] Polyglot sample consumers: Python + Node/TypeScript
-- [ ] CI (GitHub Actions) + Helm chart for kind/minikube
-- [ ] DLQ-triage agent (LangGraph + OpenAI) with MCP policy layer + eval suite
-- [ ] Deployment guide + credentials/setup guide
+- [x] Resilience: retry topics, DLQ, `Retry-After`-aware limiter, OAuth token refresh, circuit breaker
+- [x] Platform APIs: subscription CRUD + replay + OpenAPI
+- [x] Meraki second source (`sharedSecret` in body, redaction, dedupe on `alertId`)
+- [x] Observability: OpenTelemetry traces, Prometheus, Grafana, Jaeger, Loki
+- [x] Polyglot sample consumers: Python + Node/TypeScript
+- [x] CI (GitHub Actions) + Helm chart for kind/minikube
+- [x] DLQ-triage agent (LangGraph + OpenAI) with MCP policy layer + eval suite
+- [x] Deployment guide + credentials/setup guide
 
-See [`docs/`](docs/) (added as milestones land) for the PRD, architecture, and design notes
-distilled from the project brief.
+See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) and [`docs/CREDENTIALS.md`](docs/CREDENTIALS.md).
 
 ## License
 
