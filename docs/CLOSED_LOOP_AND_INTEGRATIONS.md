@@ -133,17 +133,36 @@ against developer.webex.com/mcp/docs/messaging-mcp-server:
   and pass it to `streamable_http_client(url, http_client=...)` — the function takes a
   pre-built client, **not** a `headers=` kwarg, and yields a `(read, write)` pair (the
   older `streamablehttp_client` name / 3-tuple no longer exist). See `_post_via_mcp`.
-- **Admin enablement:** the server **must be enabled by an org admin in Webex Control Hub**
-  before use (Apps → Agentic Apps → Webex Messaging: enable, set the audience to include
-  the user, Access = Allowed, enable the tools), and it appears to be an enterprise/paid
-  feature. On a free/personal Webex account it is likely unavailable — in which case the
-  REST path (bot token) is all you need; nothing is lost functionally.
-- **Current status for this deployment:** the client path is proven correct — the
-  `spark:mcp` OAuth token is accepted and the MCP protocol handshake succeeds — but the
-  server still returns `MCPError: "You don't have access to this MCP server yet. Ask your
-  administrator to enable it for your account or organization."` This is a server-side
-  access grant (org/account enablement + audience), not a code issue; until it clears,
-  the agent transparently falls back to the REST path and posts cards normally.
+- **Token must be resource-bound (RFC 8707).** The MCP server is its own OAuth
+  *protected resource* and authorization server. Its metadata
+  (`https://mcp.webexapis.com/.well-known/oauth-protected-resource/mcp/webex-messaging`)
+  declares `resource = https://mcp.webexapis.com/mcp/webex-messaging`,
+  `authorization_servers = ["https://mcp.webexapis.com"]`, `required_scopes = ["spark:mcp"]`,
+  and the AS metadata requires **PKCE (S256)**. A plain Webex OAuth token (no `resource`)
+  is rejected. The authorize + token requests must include
+  `resource=https://mcp.webexapis.com/mcp/webex-messaging` and a PKCE `code_challenge`/
+  `code_verifier`.
+- **Admin enablement (Control Hub → Apps → Agentic Apps → Webex Messaging):**
+  - *General* tab: Access = **Allowed for all users**.
+  - *Tools* tab: enable **Create Webex Message** (+ others as needed).
+  - *Authentication* tab: set **Authentication type = OAuth 2.0 Authorization Code**
+    (not "Webex Service App" — that is org-machine identity, not a bearer-token client
+    path) and configure it against your integration: Authorization endpoint
+    `https://webexapis.com/v1/authorize`, Token endpoint
+    `https://webexapis.com/v1/access_token`, auth method `client_secret_post`, your
+    Client ID/Secret, and the `spark:*` scopes.
+- **Current status for this deployment (blocked on Webex entitlement, not code).** Every
+  configurable lever is done and verified: org Allowed-for-all-users, tools enabled, auth
+  type OAuth 2.0 Authorization Code configured, and a **resource-bound + PKCE** token with
+  `spark:mcp spark:messages_write spark:messages_read spark:rooms_read spark:memberships_read`.
+  The server **authenticates** the token (no 401, no `WWW-Authenticate` challenge) and then
+  returns **HTTP 403 `ACCESS_DENIED`** (JSON-RPC `-32003`:
+  *"You don't have access to this MCP server yet. Ask your administrator to enable it for
+  your account or organization."*). A 403-after-auth is an **account/org entitlement**
+  decision at Webex's runtime — likely license-gated or still provisioning — and cannot be
+  resolved client-side. The agent transparently falls back to the REST path and posts
+  cards normally, so nothing is lost functionally. Re-test with the `initialize` probe in
+  `_post_via_mcp` once Webex entitlement clears.
 
 ### Steps (this reuses the OAuth flow from integration 1)
 
