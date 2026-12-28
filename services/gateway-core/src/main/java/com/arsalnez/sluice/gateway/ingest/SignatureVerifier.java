@@ -74,6 +74,19 @@ public class SignatureVerifier {
         return MessageDigest.isEqual(a, b);
     }
 
+    /**
+     * Constant-time string equality (used for Meraki's {@code sharedSecret}, which is
+     * carried in the body rather than as an HMAC header).
+     */
+    public boolean constantTimeEquals(String expected, String provided) {
+        if (expected == null || provided == null) {
+            return false;
+        }
+        return MessageDigest.isEqual(
+                expected.getBytes(StandardCharsets.UTF_8),
+                provided.getBytes(StandardCharsets.UTF_8));
+    }
+
     private static byte[] hmac(String jcaName, byte[] secret, byte[] body) {
         try {
             Mac mac = Mac.getInstance(jcaName);

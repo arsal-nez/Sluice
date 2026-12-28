@@ -54,6 +54,8 @@ class IngestDedupeIntegrationTest {
     private static final String SIG_SHA256 =
             "f177281bd8637948a93c3146ec1fd500af4e020236959527f719210efaeba177";
 
+    private static final String MERAKI_SECRET = "meraki-it-secret";
+
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) {
         r.add("spring.datasource.url", POSTGRES::getJdbcUrl);
@@ -63,6 +65,7 @@ class IngestDedupeIntegrationTest {
         r.add("sluice.master-key", () -> "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=");
         r.add("sluice.bootstrap-tenant", () -> TENANT);
         r.add("sluice.webex.webhook-secret", () -> SECRET);
+        r.add("sluice.meraki.webhook-secret", () -> MERAKI_SECRET);
         r.add("sluice.outbox.poll-interval-ms", () -> "200");
     }
 
@@ -118,6 +121,51 @@ class IngestDedupeIntegrationTest {
         Integer outbox = jdbc.queryForObject(
                 "SELECT count(*) FROM outbox WHERE partition_key = 'msg-reject-1'", Integer.class);
         assertThat(outbox).isZero(); // nothing enqueued for a rejected delivery
+    }
+
+    @Test
+    void merakiThreeDuplicatesProduceOneEventAndRedactSecret() {
+        String body = "{\"sharedSecret\":\"" + MERAKI_SECRET + "\",\"alertId\":\"alert-xyz\","
+                + "\"alertType\":\"Motion detected\",\"occurredAt\":\"2026-12-28T11:00:00Z\","
+                + "\"organizationId\":\"O-1\"}";
+        HttpHeaders headers = new HttpHeaders();
+        headers.add("Content-Type", "application/json");
+        HttpEntity<String> req = new HttpEntity<>(body, headers);
+
+        for (int i = 0; i < 3; i++) {
+            ResponseEntity<Void> res = rest.postForEntity("/ingest/meraki/" + TENANT, req, Void.class);
+            assertThat(res.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+        }
+
+        Integer ledger = jdbc.queryForObject(
+                "SELECT count(*) FROM processed_event WHERE resource_id = 'alert-xyz'", Integer.class);
+        assertThat(ledger).isEqualTo(1);
+
+        await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> {
+            Integer sent = jdbc.queryForObject(
+                    "SELECT count(*) FROM outbox WHERE partition_key = 'alert-xyz' AND sent_at IS NOT NULL",
+                    Integer.class);
+            assertThat(sent).isEqualTo(1);
+        });
+
+        List<ConsumerRecord<String, String>> records = drain("meraki.alerts");
+        assertThat(records).hasSize(1);
+        assertThat(records.get(0).key()).isEqualTo("alert-xyz");
+        // The shared secret must be redacted before storage/publish.
+        assertThat(records.get(0).value()).doesNotContain(MERAKI_SECRET);
+    }
+
+    @Test
+    void merakiWrongSharedSecretIsRejected() {
+        String body = "{\"sharedSecret\":\"wrong\",\"alertId\":\"alert-bad\",\"alertType\":\"x\"}";
+        HttpHeaders headers = new HttpHeaders();
+        headers.add("Content-Type", "application/json");
+        ResponseEntity<Void> res = rest.postForEntity("/ingest/meraki/" + TENANT,
+                new HttpEntity<>(body, headers), Void.class);
+        assertThat(res.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        Integer outbox = jdbc.queryForObject(
+                "SELECT count(*) FROM outbox WHERE partition_key = 'alert-bad'", Integer.class);
+        assertThat(outbox).isZero();
     }
 
     private List<ConsumerRecord<String, String>> drain(String topic) {

@@ -47,6 +47,19 @@ public class IngestController {
         }
     }
 
+    /** Meraki: the shared secret is in the body, dedupe is on alertId (Design tab). */
+    @PostMapping(path = "/ingest/meraki/{tenant}")
+    public ResponseEntity<Void> ingestMeraki(@PathVariable String tenant,
+                                             @RequestBody(required = false) byte[] body) {
+        long start = System.nanoTime();
+        try {
+            byte[] raw = (body == null) ? EMPTY : body;
+            return toResponse(ingest.ingestMeraki(tenant, raw));
+        } finally {
+            ackTimer.record(System.nanoTime() - start, TimeUnit.NANOSECONDS);
+        }
+    }
+
     private static ResponseEntity<Void> toResponse(IngestResult result) {
         return switch (result) {
             case ACCEPTED, DUPLICATE -> ResponseEntity.status(HttpStatus.ACCEPTED).build();

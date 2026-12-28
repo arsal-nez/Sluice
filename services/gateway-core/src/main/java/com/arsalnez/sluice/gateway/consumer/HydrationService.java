@@ -58,6 +58,19 @@ public class HydrationService {
             router.toDlq(origTopic, key, payload, "poison: unparseable payload");
             return;
         }
+
+        // Meraki events are self-contained (custom payload templates) — no callback.
+        if (origTopic.startsWith("meraki.")) {
+            String alertId = n.path("alertId").asText(null);
+            if (alertId == null || alertId.isBlank()) {
+                router.toDlq(origTopic, key, payload, "poison: missing alertId");
+                return;
+            }
+            sink.write(origTopic, "meraki", alertId, n.path("alertType").asText(null), payload);
+            hydrated.increment();
+            return;
+        }
+
         String resource = n.path("resource").asText(null);
         String event = n.path("event").asText(null);
         String id = n.path("data").path("id").asText(null);
