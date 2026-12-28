@@ -18,6 +18,9 @@ public class SluiceProperties {
     /** Optional prefix applied to every Kafka topic name. */
     private String topicPrefix = "";
 
+    /** Public HTTPS base URL (tunnel) that Webex/Meraki reach; used as webhook targetUrl. */
+    private String publicBaseUrl = "";
+
     private final Outbox outbox = new Outbox();
     @NestedConfigurationProperty
     private final Webex webex = new Webex();
@@ -32,6 +35,9 @@ public class SluiceProperties {
 
     public String getTopicPrefix() { return topicPrefix; }
     public void setTopicPrefix(String topicPrefix) { this.topicPrefix = topicPrefix; }
+
+    public String getPublicBaseUrl() { return publicBaseUrl; }
+    public void setPublicBaseUrl(String publicBaseUrl) { this.publicBaseUrl = publicBaseUrl; }
 
     public Outbox getOutbox() { return outbox; }
     public Webex getWebex() { return webex; }

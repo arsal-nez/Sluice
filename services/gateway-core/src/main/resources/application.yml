@@ -69,6 +69,7 @@ sluice:
   master-key: ${GATEWAY_MASTER_KEY:}
   bootstrap-tenant: ${BOOTSTRAP_TENANT:dev}
   topic-prefix: ""                         # topics are "<source>.<resource>"
+  public-base-url: ${PUBLIC_BASE_URL:}     # tunnel URL used as the webhook targetUrl
   outbox:
     poll-interval-ms: 500
     batch-size: 200
